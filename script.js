@@ -20,6 +20,11 @@ const pendingCountEl = document.getElementById('pending-count');
 const exportButton = document.getElementById('export-json');
 const exportExcelButton = document.getElementById('export-excel');
 const exportImageButton = document.getElementById('export-image');
+const updatedByInput = document.getElementById('updated-by');
+const auditAccessButton = document.getElementById('audit-access-button');
+const auditPanel = document.getElementById('audit-panel');
+const auditLogList = document.getElementById('audit-log-list');
+const auditLogoutButton = document.getElementById('audit-logout-button');
 
 const records = [];
 
@@ -37,6 +42,266 @@ function validateAlphabetsOnly(input) {
 validateAlphabetsOnly(projectNameInput);
 validateAlphabetsOnly(moduleInput);
 validateAlphabetsOnly(submoduleInput);
+
+const AUDIT_STORAGE_KEY = 'statusTrackerAuditLogs';
+const OWNER_CODE_STORAGE_KEY = 'statusTrackerOwnerCode';
+
+function loadAuditLogs() {
+  try {
+    const saved = localStorage.getItem(AUDIT_STORAGE_KEY);
+    return saved ? JSON.parse(saved) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveAuditLogs(logs) {
+  localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(logs));
+}
+
+function addAuditEntry(action, record, updatedBy) {
+  const logs = loadAuditLogs();
+  const entry = {
+    id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    action,
+    project: record.project,
+    module: record.module,
+    submodule: record.submodule,
+    total: record.total,
+    pass: record.pass,
+    fail: record.fail,
+    onhold: record.onhold,
+    pending: record.pending,
+    comments: record.comments || '',
+    updatedBy: updatedBy || 'Unknown',
+    updatedAt: new Date().toISOString(),
+  };
+  logs.unshift(entry);
+  saveAuditLogs(logs);
+}
+
+function formatDateForDisplay(iso) {
+  return new Date(iso).toLocaleString();
+}
+
+function renderAuditLogs() {
+  const logs = loadAuditLogs();
+  auditLogList.innerHTML = '';
+  
+  if (!logs.length) {
+    const empty = document.createElement('div');
+    empty.className = 'audit-log-item';
+    empty.textContent = 'No audit records yet.';
+    auditLogList.appendChild(empty);
+    return;
+  }
+
+  const table = document.createElement('table');
+  table.style.width = '100%';
+  table.style.borderCollapse = 'collapse';
+  table.style.fontSize = '0.85rem';
+  
+  const thead = document.createElement('thead');
+  thead.innerHTML = `
+    <tr style="border-bottom: 1px solid rgba(255,255,255,0.2);">
+      <th style="padding:0.5rem; text-align:left;">Project Name</th>
+      <th style="padding:0.5rem; text-align:left;">Updated By</th>
+      <th style="padding:0.5rem; text-align:left;">Date</th>
+      <th style="padding:0.5rem; text-align:center;">Action</th>
+    </tr>
+  `;
+  table.appendChild(thead);
+  
+  const tbody = document.createElement('tbody');
+  logs.forEach((entry) => {
+    const row = document.createElement('tr');
+    row.style.borderBottom = '1px solid rgba(255,255,255,0.1)';
+    const projectName = entry.project ? `${entry.project} / ${entry.module} / ${entry.submodule}` : `${entry.module} / ${entry.submodule}`;
+    const date = new Date(entry.updatedAt).toLocaleString();
+    const actionColor = entry.action === 'create' ? '#6df5a4' : entry.action === 'delete' ? '#ff6a70' : '#ffc469';
+    row.innerHTML = `
+      <td style="padding:0.5rem;">${projectName}</td>
+      <td style="padding:0.5rem;">${entry.updatedBy}</td>
+      <td style="padding:0.5rem; font-size:0.8rem;">${date}</td>
+      <td style="padding:0.5rem; text-align:center; color:${actionColor}; font-weight:bold; text-transform:capitalize;">${entry.action}</td>
+    `;
+    tbody.appendChild(row);
+  });
+  table.appendChild(tbody);
+  
+  auditLogList.innerHTML = '';
+  auditLogList.appendChild(table);
+}
+
+function getStoredOwnerCode() {
+  return localStorage.getItem(OWNER_CODE_STORAGE_KEY) || '';
+}
+
+function promptForOwnerCode(message) {
+  return prompt(message || 'Enter owner passphrase to view audit log');
+}
+
+function requireOwnerAccess() {
+  const storedCode = getStoredOwnerCode();
+  if (!storedCode) {
+    const newCode = promptForOwnerCode('No owner passphrase configured. Set a new passphrase.');
+    if (!newCode) {
+      return false;
+    }
+    localStorage.setItem(OWNER_CODE_STORAGE_KEY, newCode);
+    return true;
+  }
+  const enteredCode = promptForOwnerCode('Enter owner passphrase to access audit log');
+  return enteredCode === storedCode;
+}
+
+function showAuditPanel() {
+  if (typeof ownerAuthenticated !== 'undefined' && ownerAuthenticated) {
+    clearFormError();
+    renderAuditLogs();
+    auditPanel.classList.remove('hidden');
+    return;
+  }
+
+  const stored = getStoredOwnerCode();
+  if (!stored) {
+    setFormError('No owner passphrase configured. Open Owner Settings to set one.');
+    return;
+  }
+
+  const entered = promptForOwnerCode('Enter owner passphrase to access audit log');
+  if (entered === stored) {
+    window.ownerAuthenticated = true;
+    clearFormError();
+    renderAuditLogs();
+    auditPanel.classList.remove('hidden');
+    return;
+  }
+
+  setFormError('Owner passphrase is incorrect.');
+}
+
+function hideAuditPanel() {
+  auditPanel.classList.add('hidden');
+}
+
+/* Owner passphrase UI and helpers */
+window.ownerAuthenticated = false;
+
+function renderPassphrasePanel() {
+  const panel = document.getElementById('owner-passphrase-panel');
+  if (!panel) return;
+  const stored = getStoredOwnerCode();
+  if (!stored) {
+    panel.innerHTML = `
+      <h3>Set Owner Passphrase</h3>
+      <label>
+        New Passphrase
+        <input id="owner-passphrase-input" type="password" placeholder="Enter new passphrase" />
+      </label>
+      <div style="margin-top:0.5rem;">
+        <button id="set-passphrase-button">Set Passphrase</button>
+      </div>
+    `;
+
+    document.getElementById('set-passphrase-button').addEventListener('click', () => {
+      const newCode = document.getElementById('owner-passphrase-input').value.trim();
+      if (!newCode) {
+        setFormError('Enter a non-empty passphrase.');
+        return;
+      }
+      localStorage.setItem(OWNER_CODE_STORAGE_KEY, newCode);
+      setFormError('Passphrase configured. Use Unlock to open Audit.');
+      renderPassphrasePanel();
+    });
+    return;
+  }
+
+  panel.innerHTML = `
+    <h3>Owner Settings</h3>
+    <label>
+      Unlock Audit
+      <input id="owner-unlock-input" type="password" placeholder="Enter passphrase to unlock" />
+    </label>
+    <div style="margin-top:0.5rem;">
+      <button id="unlock-passphrase-button">Unlock</button>
+    </div>
+    <hr />
+    <label>
+      New Passphrase
+      <input id="owner-passphrase-new-input" type="password" placeholder="New passphrase" />
+    </label>
+    <div style="margin-top:0.5rem;">
+      <button id="reset-passphrase-button">Reset Passphrase</button>
+      <button id="clear-passphrase-button" style="margin-left:0.5rem;">Clear Passphrase</button>
+    </div>
+    <div style="margin-top:0.75rem;">
+      <label>
+        Confirm Force Reset
+        <input id="force-reset-confirm-input" type="text" placeholder="Type FORCE RESET to confirm" />
+      </label>
+      <button id="force-reset-passphrase-button" style="margin-top:0.5rem;">Force Reset Passphrase</button>
+    </div>
+  `;
+
+  document.getElementById('unlock-passphrase-button').addEventListener('click', () => {
+    const entered = document.getElementById('owner-unlock-input').value || '';
+    const storedCode = getStoredOwnerCode();
+    if (entered === storedCode) {
+      window.ownerAuthenticated = true;
+      clearFormError();
+      renderAuditLogs();
+      auditPanel.classList.remove('hidden');
+      panel.classList.add('hidden');
+      return;
+    }
+    setFormError('Passphrase incorrect.');
+  });
+
+  document.getElementById('reset-passphrase-button').addEventListener('click', () => {
+    const entered = document.getElementById('owner-unlock-input').value || '';
+    const newVal = document.getElementById('owner-passphrase-new-input').value || '';
+    const storedCode = getStoredOwnerCode();
+    if (entered !== storedCode) {
+      setFormError('Enter current passphrase before resetting.');
+      return;
+    }
+    if (!newVal.trim()) {
+      setFormError('Enter a non-empty new passphrase.');
+      return;
+    }
+    localStorage.setItem(OWNER_CODE_STORAGE_KEY, newVal.trim());
+    setFormError('Passphrase updated.');
+    renderPassphrasePanel();
+  });
+
+  document.getElementById('clear-passphrase-button').addEventListener('click', () => {
+    const entered = document.getElementById('owner-unlock-input').value || '';
+    const storedCode = getStoredOwnerCode();
+    if (entered !== storedCode) {
+      setFormError('Enter current passphrase before clearing.');
+      return;
+    }
+    localStorage.removeItem(OWNER_CODE_STORAGE_KEY);
+    window.ownerAuthenticated = false;
+    auditPanel.classList.add('hidden');
+    setFormError('Passphrase cleared.');
+    renderPassphrasePanel();
+  });
+
+  document.getElementById('force-reset-passphrase-button').addEventListener('click', () => {
+    const confirmText = document.getElementById('force-reset-confirm-input').value.trim();
+    if (confirmText !== 'FORCE RESET') {
+      setFormError('Type FORCE RESET to confirm force reset.');
+      return;
+    }
+    localStorage.removeItem(OWNER_CODE_STORAGE_KEY);
+    window.ownerAuthenticated = false;
+    auditPanel.classList.add('hidden');
+    setFormError('Passphrase force-reset. Set a new passphrase now.');
+    renderPassphrasePanel();
+  });
+}
 
 function readOptionalCount(input) {
   const rawValue = input.value.trim();
@@ -87,7 +352,7 @@ function clearFieldError(field) {
 }
 
 function clearAllFieldErrors() {
-  [projectNameInput, moduleInput, submoduleInput, totalCountInput, passCountInput, failCountInput, onholdCountInput, pendingCountInput].forEach((field) => clearFieldError(field));
+  [projectNameInput, moduleInput, submoduleInput, updatedByInput, totalCountInput, passCountInput, failCountInput, onholdCountInput, pendingCountInput].forEach((field) => clearFieldError(field));
 }
 
 function getStatus(record) {
@@ -358,9 +623,10 @@ function parseTestcaseForm(event) {
   }
 
   const existingIndex = findRecordIndex(record.module, record.submodule);
+  const actor = updatedByInput.value.trim() || 'Unknown';
   if (existingIndex >= 0) {
     const existingRecord = records[existingIndex];
-    records[existingIndex] = {
+    const updatedRecord = {
       ...existingRecord,
       project: projectName,
       total: existingRecord.total + record.total,
@@ -370,8 +636,11 @@ function parseTestcaseForm(event) {
       pending: existingRecord.pending + record.pending,
       comments: [existingRecord.comments, record.comments].filter(Boolean).join(' | '),
     };
+    records[existingIndex] = updatedRecord;
+    addAuditEntry('update', updatedRecord, actor);
   } else {
     records.push(record);
+    addAuditEntry('create', record, actor);
   }
   clearFormError();
   moduleInput.value = '';
@@ -772,9 +1041,21 @@ function removeRecord(event) {
 
   const index = Number(event.target.dataset.index);
   if (!Number.isNaN(index)) {
-    records.splice(index, 1);
+    const removed = records.splice(index, 1)[0];
+    if (removed) {
+      addAuditEntry('delete', removed, updatedByInput.value.trim() || 'Unknown');
+    }
     refreshDashboard();
   }
+}
+
+function clearAllRecords() {
+  if (!confirm('Are you sure you want to clear all records? This action cannot be undone.')) {
+    return;
+  }
+  records.length = 0;
+  setFormError('All records cleared.');
+  refreshDashboard();
 }
 
 function init() {
@@ -783,6 +1064,21 @@ function init() {
   exportButton.addEventListener('click', exportSummary);
   exportExcelButton.addEventListener('click', downloadExcel);
   exportImageButton.addEventListener('click', downloadStatusImage);
+  auditAccessButton.addEventListener('click', showAuditPanel);
+  auditLogoutButton.addEventListener('click', hideAuditPanel);
+  const ownerSettingsButton = document.getElementById('owner-settings-button');
+  if (ownerSettingsButton) {
+    ownerSettingsButton.addEventListener('click', () => {
+      const panel = document.getElementById('owner-passphrase-panel');
+      if (!panel) return;
+      panel.classList.toggle('hidden');
+      renderPassphrasePanel();
+    });
+  }
+  const clearAllRecordsButton = document.getElementById('clear-all-records-button');
+  if (clearAllRecordsButton) {
+    clearAllRecordsButton.addEventListener('click', clearAllRecords);
+  }
   projectNameInput.addEventListener('input', () => {
     const projectName = projectNameInput.value.trim();
     projectDisplay.textContent = projectName || 'Untitled Project';

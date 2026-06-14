@@ -36,6 +36,11 @@
             <span class="field-error" id="submodule-name-error" aria-live="polite"></span>
           </label>
           <label>
+            Updated By
+            <input id="updated-by" type="text" placeholder="Enter your name" />
+            <span class="field-error" id="updated-by-error" aria-live="polite"></span>
+          </label>
+          <label>
             Total
             <input id="total-count-input" type="number" min="0" step="1" placeholder="Enter total" />
             <span class="field-error" id="total-count-input-error" aria-live="polite"></span>
@@ -86,8 +91,23 @@
           <button id="export-json">Export Summary</button>
           <button id="export-excel" type="button">Download Excel</button>
           <button id="export-image" type="button">Download Image</button>
+          <button id="audit-access-button" type="button" class="audit-button">Owner Records</button>
+          <button id="owner-settings-button" type="button" class="audit-button">Owner Settings</button>
+          <button id="clear-all-records-button" type="button" style="background:#d32f2f; margin-top:0.5rem;">Clear All Records</button>
         </div>
       </div>
+    </section>
+
+    <section class="audit-panel card hidden" id="audit-panel">
+      <div class="audit-panel-header">
+        <h2>Owner Records (Private)</h2>
+        <button id="audit-logout-button" type="button" class="audit-logout-button">Lock</button>
+      </div>
+      <div id="audit-log-list" class="audit-log-list"></div>
+    </section>
+
+    <section class="audit-panel card hidden" id="owner-passphrase-panel">
+      <!-- Content is rendered dynamically by script.js -->
     </section>
 
     <section class="table-section card">
